@@ -16,8 +16,9 @@
 #include "util.h"
 
 // Declaracoes globais
-#define SUPERBLOCO_SETOR 1 // setor onde o superbloco estara no disco
-#define RAIZ_INODE 1	   // numero do inode do diretorio raiz
+#define SUPERBLOCO_SETOR 1		   // setor onde o superbloco estara no disco
+#define RAIZ_INODE 1			   // numero do inode do diretorio raiz
+#define MYFS_ASSINATURA 0x4D594653 // "MYFS" em hexadecimal: marca de disco formatado
 
 // Descritor de arquivo: representa um arquivo aberto
 typedef struct
@@ -32,7 +33,7 @@ static DescritorArquivo tabelaFd[MAX_FDS]; // Tabela de descritores de arquivos 
 
 // dados do superbloco
 static Disk *discoMontado = NULL;	  // Disco atualmente montado
-static unsigned int blockSize;		  // setores por bloco
+static unsigned int tamBloco;		  // setores por bloco
 static unsigned int numInodes;		  // numero de inodes que cabem
 static unsigned int bitMapInicio;	  // primeiro setor do bitmap
 static unsigned int bitMapNumSetores; // numero de setores que o bitmap ocupa
@@ -60,7 +61,87 @@ int myFSIsIdle(Disk *d)
 // retorna -1.
 int myFSFormat(Disk *d, unsigned int blockSize)
 {
-	return -1;
+	if (d == NULL || blockSize == 0)
+		return -1;
+	unsigned int totalSetores = diskGetNumSectors(d);
+
+	// Area de Inodes: 1 inode para cada 8 setores do disco
+	numInodes = totalSetores / 8;
+	unsigned int setoresInodes = numInodes / inodeNumInodesPerSector();
+	if (numInodes % inodeNumInodesPerSector() != 0)
+		setoresInodes++;
+
+	// Bitmap: começa logo apos os inodes
+	bitMapInicio = inodeAreaBeginSector() + setoresInodes;
+
+	// cada setor de bitmap tem 512 bytes*8bits=4096 blocos
+	unsigned int setoresRestantes = totalSetores - bitMapInicio;
+	unsigned int blocosEstimados = setoresRestantes / blockSize;
+	bitMapNumSetores = blocosEstimados / (DISK_SECTORDATASIZE * 8);
+	if (blocosEstimados % (DISK_SECTORDATASIZE * 8) != 0)
+		bitMapNumSetores++;
+
+	// dados: começam depois do bitmap
+	dadosInicio = bitMapInicio + bitMapNumSetores;
+	numBlocos = (totalSetores - dadosInicio) / blockSize;
+
+	// guarda o blocksize na global
+	tamBloco = blockSize;
+
+	// limpa todos os inodes da area
+	for (unsigned int i = 1; i <= numInodes; i++)
+	{
+		Inode *in = inodeCreate(i, d);
+		if (in == NULL)
+		{
+			return -1;
+		}
+		free(in);
+	}
+
+	// cria o diretorio raiz no inode 1
+	Inode *raiz = inodeLoad(RAIZ_INODE, d);
+	if (raiz == NULL)
+	{
+		return -1;
+	}
+	inodeSetFileType(raiz, FILETYPE_DIR);
+	inodeSetFileSize(raiz, 0);
+	inodeSetRefCount(raiz, 1);
+	if (inodeSave(raiz) < 0)
+	{
+		free(raiz);
+		return -1;
+	}
+	free(raiz);
+
+	// zera o bitmap: todos os blocos de dados comecam livres
+	unsigned char setor[DISK_SECTORDATASIZE];
+	for (unsigned int i = 0; i < DISK_SECTORDATASIZE; i++)
+	{
+		setor[i] = 0;
+	}
+	for (unsigned int s = 0; s < bitMapNumSetores; s++)
+	{
+		if (diskWriteSector(d, bitMapInicio + s, setor) < 0)
+		{
+			return -1;
+		}
+	}
+
+	// Grava o superbloco no setor 1
+	ul2char(MYFS_ASSINATURA, &setor[0]);
+	ul2char(tamBloco, &setor[4]);
+	ul2char(numInodes, &setor[8]);
+	ul2char(bitMapInicio, &setor[12]);
+	ul2char(bitMapNumSetores, &setor[16]);
+	ul2char(dadosInicio, &setor[20]);
+	ul2char(numBlocos, &setor[24]);
+	if (diskWriteSector(d, SUPERBLOCO_SETOR, setor) < 0)
+	{
+		return -1;
+	}
+	return numBlocos;
 }
 
 // Funcao para montagem/desmontagem do sistema de arquivos, se possível.
