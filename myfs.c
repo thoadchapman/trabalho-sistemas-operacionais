@@ -120,6 +120,78 @@ static int lerDoInode(Inode *in, unsigned int pos, char *buf, unsigned int n)
 	return lidos;
 }
 
+// escreve n bytes de buf no arquivo do inode, a partir da posicao
+// aloca blocos novos quando precisa e atualiza o tamanho do arquivo
+// retorna quantos bytes escreveu ou -1 se houve algum erro
+static int escreverNoInode(Inode *in, unsigned int pos, const char *buf, unsigned int n)
+{
+	unsigned int bytesPorBloco = tamBloco * DISK_SECTORDATASIZE;
+	unsigned char setor[DISK_SECTORDATASIZE];
+	unsigned int escritos = 0;
+
+	// Quantos blocos o arquivo ja tem. Contamos nos mesmos porque o
+	// inodeGetBlockAddr do professor trava (segfault) se pedirmos um bloco
+	// alem do 8o e o i-node ainda nao tiver extensao.
+	unsigned int blocosAtuais = inodeGetFileSize(in) / bytesPorBloco;
+	if (inodeGetFileSize(in) % bytesPorBloco != 0)
+		blocosAtuais++;
+	if (blocosAtuais == 0 && inodeGetBlockAddr(in, 0) != 0)
+		blocosAtuais = 1; // arquivo vazio que ja tem o 1o bloco reservado
+
+	while (escritos < n)
+	{
+		unsigned int p = pos + escritos;
+		unsigned int numBloco = p / bytesPorBloco;
+		unsigned int dentroBloco = p % bytesPorBloco;
+		unsigned int setorNoBloco = dentroBloco / DISK_SECTORDATASIZE;
+		unsigned int dentroSetor = dentroBloco % DISK_SECTORDATASIZE;
+
+		unsigned int endereco;
+		if (numBloco < blocosAtuais)
+		{ // bloco ja existe no arquivo
+			endereco = inodeGetBlockAddr(in, numBloco);
+		}
+		else
+		{ // arquivo ainda nao tem esse bloco, aloca um
+			endereco = alocarBloco();
+			if (endereco == 0)
+				break;
+			if (inodeAddBlock(in, endereco) < 0)
+				break;
+			blocosAtuais++;
+		}
+
+		// le o setor, troca o pedaco que ira escrever, grava de volta
+
+		if (diskReadSector(discoMontado, endereco + setorNoBloco, setor) < 0)
+			return -1;
+
+		unsigned int qtd = DISK_SECTORDATASIZE - dentroSetor;
+		if (qtd > n - escritos)
+			qtd = n - escritos;
+		for (unsigned int k = 0; k < qtd; k++)
+		{
+			setor[dentroSetor + k] = buf[escritos + k];
+		}
+		if (diskWriteSector(discoMontado, endereco + setorNoBloco, setor) < 0)
+		{
+			return -1;
+		}
+		escritos = escritos + qtd;
+	}
+
+	// se escreveu alem do fim antigo, o arquivo cresceu
+	if (pos + escritos > inodeGetFileSize(in))
+	{
+		inodeSetFileSize(in, pos + escritos);
+		if (inodeSave(in) < 0)
+		{
+			return -1;
+		}
+	}
+	return escritos;
+}
+
 // Funcao para verificacao se o sistema de arquivos está ocioso, ou seja,
 // se nao ha quisquer descritores de arquivos em uso atualmente. Retorna
 // um positivo se ocioso ou, caso contrario, 0.
