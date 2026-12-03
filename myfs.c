@@ -40,6 +40,39 @@ static unsigned int bitMapNumSetores; // numero de setores que o bitmap ocupa
 static unsigned int dadosInicio;	  // primeiro setor da area de dados
 static unsigned int numBlocos;		  // quantos blocos de dados existem
 
+// Procura um bloco livre no bitmap, marca como ocupado e retorna
+// o endereco (setor inicial) do bloco. Retorna 0 se o disco estiver cheio.
+static unsigned int alocarBloco(void)
+{
+	unsigned char setor[DISK_SECTORDATASIZE];
+	for (unsigned int s = 0; s < bitMapNumSetores; s++)
+	{
+		if (diskReadSector(discoMontado, bitMapInicio + s, setor) < 0)
+			return 0;
+
+		for (unsigned int byte = 0; byte < DISK_SECTORDATASIZE; byte++)
+		{
+			if (setor[byte] == 0xFF)
+				continue;
+			for (unsigned int bit = 0; bit < 8; bit++)
+			{
+				unsigned bloco = (s * DISK_SECTORDATASIZE + byte) * 8 + bit;
+				if (bloco >= numBlocos)
+					return 0; // passou do ultimo bloco o disco esta cheio
+				if ((setor[byte] & (1 << bit)) == 0)
+				{											// se o bit esta livre
+					setor[byte] = setor[byte] | (1 << bit); // marca ocupado
+
+					if (diskWriteSector(discoMontado, bitMapInicio + s, setor) < 0)
+						return 0;
+					return dadosInicio + bloco * tamBloco;
+				}
+			}
+		}
+	}
+	return 0;
+}
+
 // Funcao para verificacao se o sistema de arquivos está ocioso, ou seja,
 // se nao ha quisquer descritores de arquivos em uso atualmente. Retorna
 // um positivo se ocioso ou, caso contrario, 0.
