@@ -151,6 +151,50 @@ int myFSFormat(Disk *d, unsigned int blockSize)
 // montagem ou desmontagem foi bem sucedida ou, caso contrario, 0.
 int myFSxMount(Disk *d, int x)
 {
+	if (d == NULL)
+	{
+		return 0;
+	}
+	if (x == 1)
+	{
+		unsigned char setor[DISK_SECTORDATASIZE];
+		if (diskReadSector(d, SUPERBLOCO_SETOR, setor) < 0)
+			return 0;
+
+		// confere a assinatura
+		unsigned int assinatura;
+		char2ul(&setor[0], &assinatura);
+		if (assinatura != MYFS_ASSINATURA)
+			return 0;
+
+		// Le os campos na MESMA ordem que o format gravou
+		char2ul(&setor[4], &tamBloco);
+		char2ul(&setor[8], &numInodes);
+		char2ul(&setor[12], &bitMapInicio);
+		char2ul(&setor[16], &bitMapNumSetores);
+		char2ul(&setor[20], &dadosInicio);
+		char2ul(&setor[24], &numBlocos);
+
+		// comeca com a tabela de arquivos abertos vazia
+		for (int i = 0; i < MAX_FDS; i++)
+		{
+			tabelaFd[i].usado = 0;
+		}
+
+		discoMontado = d;
+		return 1;
+	}
+	else if (x == 0)
+	{
+		if (d != discoMontado)
+		{
+			return 0;
+		}
+		if (!myFSIsIdle(d))
+			return 0;
+		discoMontado = NULL;
+		return 1;
+	}
 	return 0;
 }
 
