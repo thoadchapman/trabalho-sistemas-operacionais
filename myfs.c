@@ -73,6 +73,53 @@ static unsigned int alocarBloco(void)
 	return 0;
 }
 
+// le ate n bytes do arquivo do inode, a partir da posicao pos
+// retorna quantos bytes ele leu
+static int lerDoInode(Inode *in, unsigned int pos, char *buf, unsigned int n)
+{
+	unsigned int tamArquivo = inodeGetFileSize(in);
+	if (pos >= tamArquivo)
+	{
+		return 0; // cursor da fila no fim do arquivo
+	}
+	if (pos + n > tamArquivo)
+	{
+		n = tamArquivo - pos; // nao le depois do final do arquivo
+	}
+
+	unsigned int bytesPorBloco = tamBloco * DISK_SECTORDATASIZE;
+	unsigned char setor[DISK_SECTORDATASIZE];
+	unsigned int lidos = 0;
+
+	while (lidos < n)
+	{
+		unsigned int p = pos + lidos;				  // posicao no arquivo
+		unsigned int numBloco = p / bytesPorBloco;	  // bloco do arquivo;
+		unsigned int dentroBloco = p % bytesPorBloco; // bytes dentro do bloco
+		unsigned int setorNoBloco = dentroBloco / DISK_SECTORDATASIZE;
+		unsigned int dentroSetor = dentroBloco % DISK_SECTORDATASIZE;
+
+		unsigned int endereco = inodeGetBlockAddr(in, numBloco);
+		if (endereco == 0)
+			return -1;
+		if (diskReadSector(discoMontado, endereco + setorNoBloco, setor) < 0)
+			return -1;
+
+		// copia do setor o que falta, sem passar do final dele
+		unsigned int qtd = DISK_SECTORDATASIZE - dentroSetor;
+		if (qtd > n - lidos)
+			qtd = n - lidos;
+		for (unsigned int k = 0; k < qtd; k++)
+		{
+			buf[lidos + k] = setor[dentroSetor + k];
+		}
+
+		lidos = lidos + qtd;
+	}
+
+	return lidos;
+}
+
 // Funcao para verificacao se o sistema de arquivos está ocioso, ou seja,
 // se nao ha quisquer descritores de arquivos em uso atualmente. Retorna
 // um positivo se ocioso ou, caso contrario, 0.
