@@ -367,7 +367,19 @@ int myFSOpen(Disk *d, const char *path)
 // efetivamente lidos em caso de sucesso ou -1, caso contrario.
 int myFSRead(int fd, char *buf, unsigned int nbytes)
 {
-	return -1;
+	if (fd < 1 || fd > MAX_FDS)
+		return -1;
+	if (!tabelaFd[fd - 1].usado)
+		return -1;
+	if (buf == NULL)
+		return -1;
+
+	int lidos = lerDoInode(tabelaFd[fd - 1].inode, tabelaFd[fd - 1].cursor, buf, nbytes);
+	if (lidos < 0)
+		return -1;
+
+	tabelaFd[fd - 1].cursor += lidos;
+	return lidos;
 }
 
 // Funcao para a escrita de um arquivo, a partir de um descritor de arquivo
@@ -378,14 +390,41 @@ int myFSRead(int fd, char *buf, unsigned int nbytes)
 // efetivamente escritos em caso de sucesso ou -1, caso contrario
 int myFSWrite(int fd, const char *buf, unsigned int nbytes)
 {
-	return -1;
-}
+	if (fd < 1 || fd > MAX_FDS)
+		return -1;
+	if (!tabelaFd[fd - 1].usado)
+		return -1;
+	if (buf == NULL)
+		return -1;
 
+	int escritos = escreverNoInode(tabelaFd[fd - 1].inode, tabelaFd[fd - 1].cursor, buf, nbytes);
+	if (escritos < 0)
+		return -1;
+
+	tabelaFd[fd - 1].cursor += escritos;
+	return escritos;
+}
 // Funcao para fechar um arquivo, a partir de um descritor de arquivo
 // existente. Retorna 0 caso bem sucedido, ou -1 caso contrario
 int myFSClose(int fd)
 {
-	return -1;
+	if (fd < 1 || fd > MAX_FDS)
+		return -1;
+	if (!tabelaFd[fd - 1].usado)
+		return -1;
+
+	int resultado = 0;
+	if (inodeSave(tabelaFd[fd - 1].inode) < 0)
+		resultado = -1;
+
+	free(tabelaFd[fd - 1].inode);
+
+	tabelaFd[fd - 1].inode = NULL;
+	tabelaFd[fd - 1].disco = NULL;
+	tabelaFd[fd - 1].cursor = 0;
+	tabelaFd[fd - 1].usado = 0;
+
+	return resultado;
 }
 
 // Funcao para abertura de um diretorio, a partir do caminho
@@ -431,7 +470,23 @@ int myFSUnlink(int fd, const char *filename)
 // arquivo existente. Retorna 0 caso bem sucedido, ou -1 caso contrario.
 int myFSCloseDir(int fd)
 {
-	return -1;
+	if (fd < 1 || fd > MAX_FDS)
+		return -1;
+	if (!tabelaFd[fd - 1].usado)
+		return -1;
+
+	int resultado = 0;
+	if (inodeSave(tabelaFd[fd - 1].inode) < 0)
+		resultado = -1;
+
+	free(tabelaFd[fd - 1].inode);
+
+	tabelaFd[fd - 1].inode = NULL;
+	tabelaFd[fd - 1].disco = NULL;
+	tabelaFd[fd - 1].cursor = 0;
+	tabelaFd[fd - 1].usado = 0;
+
+	return resultado;
 }
 
 // Funcao para instalar seu sistema de arquivos no S.O., registrando-o junto
