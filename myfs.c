@@ -16,6 +16,7 @@
 #include "util.h"
 #include <string.h>
 #include <stdbool.h>
+
 // Declaracoes globais
 #define SUPERBLOCO_SETOR 1		   // setor onde o superbloco estara no disco
 #define RAIZ_INODE 1			   // numero do inode do diretorio raiz
@@ -29,6 +30,13 @@ typedef struct
 	Inode *inode;		 // inode do arquivo (carregado na memoria)
 	unsigned int cursor; // Posicao atual do cursor no arquivo
 } DescritorArquivo;
+// Entrada de diretorio, exatamente como e' gravada no disco.
+// inode_number == 0 significa entrada vazia/removida.
+typedef struct
+{
+	unsigned int inode_number;
+	char file_name[MAX_FILENAME_LENGTH + 1]; // 255 caracteres + '\0'
+} DirEntry;
 
 static DescritorArquivo tabelaFd[MAX_FDS]; // Tabela de descritores de arquivos abertos
 
@@ -72,6 +80,22 @@ static unsigned int alocarBloco(void)
 		}
 	}
 	return 0;
+}
+
+// Faz o inverso do alocarBloco: marca como livre no bitmap o bloco que
+// comeca no setor "endereco".
+static void liberarBloco(unsigned int endereco)
+{
+	unsigned int bloco = (endereco - dadosInicio) / tamBloco;
+	unsigned int s = bloco / (DISK_SECTORDATASIZE * 8);
+	unsigned int byte = (bloco / 8) % DISK_SECTORDATASIZE;
+	unsigned int bit = bloco % 8;
+	unsigned char setor[DISK_SECTORDATASIZE];
+
+	if (diskReadSector(discoMontado, bitMapInicio + s, setor) < 0)
+		return;
+	setor[byte] = setor[byte] & ~(1 << bit);
+	diskWriteSector(discoMontado, bitMapInicio + s, setor);
 }
 
 // le ate n bytes do arquivo do inode, a partir da posicao pos
@@ -351,85 +375,152 @@ int myFSxMount(Disk *d, int x)
 	return 0;
 }
 
-char *cleanPath(const char *path)
+// Remove a(s) barra(s) inicial(is) do caminho: "/doc1" -> "doc1"
+static const char *cleanPath(const char *path)
 {
-	char *file_name = path;
-	if (file_name[0] == '/')
-		file_name++;
-	return file_name;
+	while (*path == '/')
+		path++;
+	return path;
 }
-int findSlot()
+
+// Retorna o indice de um slot livre na tabela de descritores ou -1
+static int findSlot(void)
 {
-	int free_slot = -1;
 	for (int i = 0; i < MAX_FDS; i++)
 	{
 		if (tabelaFd[i].usado == 0)
-		{
-			free_slot = i;
-			break;
-		}
+			return i;
 	}
-	return free_slot;
+	return -1;
 }
+
+// Procura "nome" no diretorio. Retorna 1 se achou (entrada preenchida),
+// 0 se nao achou (*pos fica no fim do diretorio) e -1 em caso de erro.
+static int buscarEntrada(Inode *dir, const char *nome, DirEntry *entrada, unsigned int *pos)
+{
+	*pos = 0;
+	while (1)
+	{
+		int lidos = lerDoInode(dir, *pos, (char *)entrada, sizeof(*entrada));
+		if (lidos < 0)
+			return -1;
+		if (lidos < (int)sizeof(*entrada))
+			return 0; // fim do diretorio
+		if (entrada->inode_number != 0 && strcmp(nome, entrada->file_name) == 0)
+			return 1;
+		*pos += sizeof(*entrada);
+	}
+}
+
 // Funcao para abertura de um arquivo, a partir do caminho especificado
 // em path, no disco montado especificado em d, no modo Read/Write,
 // criando o arquivo se nao existir. Retorna um descritor de arquivo,
 // em caso de sucesso. Retorna -1, caso contrario.
 int myFSOpen(Disk *d, const char *path)
 {
-	typedef struct
-	{
-		int inode_number;
-		char file_name[MAX_FILENAME_LENGTH];
-	} dir_entry;
-	dir_entry entry = {
+	if (d == NULL || d != discoMontado || path == NULL)
+		return -1;
+
+	const char *nome = cleanPath(path);
+	if (nome[0] == '\0' || strlen(nome) > MAX_FILENAME_LENGTH)
+		return -1;
+
+	int slot = findSlot();
+	if (slot == -1)
+		return -1;
+
+	Inode *raiz = inodeLoad(RAIZ_INODE, d);
+	if (raiz == NULL)
+		return -1;
+
+	DirEntry entrada = {
 		.inode_number = 0,
 		.file_name = '\0',
 	};
-	char *file_name = cleanPath(path);
-	Inode *raiz = inodeLoad(RAIZ_INODE, d);
 	Inode *inode;
-	bool exists = false;
 	unsigned int pos = 0;
 
-	while (lerDoInode(raiz, pos, (char *)&entry, sizeof(dir_entry)) > 0)
+	int r = buscarEntrada(raiz, nome, &entrada, &pos);
+	bool leitura_parcial = r < 0;
+	if (leitura_parcial)
 	{
-		if (strcmp(file_name, entry.file_name) == 0)
-		{
-			exists = true;
-			inode = inodeLoad(entry.inode_number, d);
-			break;
-		}
-		pos += sizeof(dir_entry);
+		free(raiz);
+		return -1;
 	}
-	if (!exists)
+
+	bool arquivo_existe = r == 1;
+	if (arquivo_existe)
 	{
-		int free_inumber = inodeFindFreeInode(RAIZ_INODE, d);
-		inode = inodeCreate(free_inumber, d);
-		inodeSetFileType(inode, FILETYPE_REGULAR);
-		inodeSetRefCount(inode, 1);
-		inodeAddBlock(inode, alocarBloco());
-		dir_entry new_entry = {
-			.inode_number = free_inumber,
-		};
-		strcpy(new_entry.file_name, file_name);
-		int bytes_lidos = escreverNoInode(raiz, pos, (char *)&new_entry, sizeof(new_entry));
-		if (bytes_lidos < 0)
+
+		inode = inodeLoad(entrada.inode_number, d);
+		if (inode == NULL || inodeGetFileType(inode) == FILETYPE_DIR)
+		{
+			free(inode);
+			free(raiz);
+			return -1;
+		}
+	}
+	else
+	{
+		unsigned int numero = inodeFindFreeInode(RAIZ_INODE + 1, d);
+		bool todos_inodes_ocupados = numero == 0 || numero > numInodes;
+		if (todos_inodes_ocupados)
 		{
 			free(raiz);
 			return -1;
 		}
-		inodeSave(inode);
+		inode = inodeCreate(numero, d);
+		if (inode == NULL)
+		{
+			free(raiz);
+			return -1;
+		}
+		inodeSetFileType(inode, FILETYPE_REGULAR);
+		inodeSetRefCount(inode, 1);
+
+		unsigned int bloco = alocarBloco();
+		if (bloco == 0)
+		{
+			free(inode);
+			free(raiz);
+			return -1;
+		}
+		if (inodeAddBlock(inode, bloco) < 0)
+		{
+			liberarBloco(bloco);
+			free(inode);
+			free(raiz);
+			return -1;
+		}
+
+		// Acrescenta a entrada no fim do diretorio raiz
+		DirEntry nova;
+		memset(&nova, 0, sizeof(nova));
+		nova.inode_number = numero;
+		strcpy(nova.file_name, nome);
+
+		unsigned int tamanhoAntigo = inodeGetFileSize(raiz);
+		int escritos = escreverNoInode(raiz, pos, (char *)&nova, sizeof(nova));
+		bool sucesso = escritos == (int)sizeof(nova);
+		if (!sucesso)
+		{
+			// escrita falhou ou ficou pela metade (disco cheio): desfaz tudo
+			inodeSetFileSize(raiz, tamanhoAntigo);
+			inodeSave(raiz);
+			inodeClear(inode);
+			liberarBloco(bloco);
+			free(inode);
+			free(raiz);
+			return -1;
+		}
 	}
-	int free_slot = findSlot();
-	if (free_slot == -1)
-		return -1;
-	tabelaFd[free_slot].usado = 1;
-	tabelaFd[free_slot].cursor = 0;
-	tabelaFd[free_slot].disco = d;
-	tabelaFd[free_slot].inode = inode;
+
+	tabelaFd[slot].usado = 1;
+	tabelaFd[slot].disco = d;
+	tabelaFd[slot].inode = inode;
+	tabelaFd[slot].cursor = 0;
 	free(raiz);
-	return free_slot + 1;
+	return slot + 1; // descritores comecam em 1
 }
 
 // Funcao para a leitura de um arquivo, a partir de um descritor de arquivo
