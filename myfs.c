@@ -350,13 +350,82 @@ int myFSxMount(Disk *d, int x)
 	return 0;
 }
 
+char *cleanPath(const char *path)
+{
+	char *file_name = path;
+	if (file_name[0] == '/')
+		file_name++;
+	return file_name;
+}
+int findSlot()
+{
+	int free_slot = -1;
+	for (int i = 0; i < MAX_FDS; i++)
+	{
+		if (tabelaFd[i].usado == 0)
+		{
+			free_slot = i;
+			break;
+		}
+	}
+	return free_slot;
+}
 // Funcao para abertura de um arquivo, a partir do caminho especificado
 // em path, no disco montado especificado em d, no modo Read/Write,
 // criando o arquivo se nao existir. Retorna um descritor de arquivo,
 // em caso de sucesso. Retorna -1, caso contrario.
 int myFSOpen(Disk *d, const char *path)
 {
-	return -1;
+	typedef struct
+	{
+		int inode_number;
+		char file_name[MAX_FILENAME_LENGTH];
+	} dir_entry;
+	dir_entry entry = {
+		.inode_number = 0,
+		.file_name = '\0',
+	};
+	char *file_name = cleanPath(path);
+	Inode *raiz = inodeLoad(RAIZ_INODE, d);
+	Inode *inode;
+	bool exists = false;
+	unsigned int pos = 0;
+
+	while (lerDoInode(raiz, pos, (char *)&entry, sizeof(dir_entry)) > 0)
+	{
+		if (strcmp(file_name, entry.file_name) == 0)
+		{
+			exists = true;
+			inode = inodeLoad(entry.inode_number, d);
+			break;
+		}
+		pos += sizeof(dir_entry);
+	}
+	if (!exists)
+	{
+		int free_inumber = inodeFindFreeInode(RAIZ_INODE, d);
+		inode = inodeCreate(free_inumber, d);
+		dir_entry new_entry = {
+			.inode_number = free_inumber,
+		};
+		strcpy(new_entry.file_name, file_name);
+		int bytes_lidos = escreverNoInode(raiz, pos, (char *)&new_entry, sizeof(new_entry));
+		if (bytes_lidos < 0)
+		{
+			free(raiz);
+			return -1;
+		}
+		inodeSave(inode);
+	}
+	int free_slot = findSlot();
+	if (free_slot == -1)
+		return -1;
+	tabelaFd[free_slot].usado = 1;
+	tabelaFd[free_slot].cursor = 0;
+	tabelaFd[free_slot].disco = d;
+	tabelaFd[free_slot].inode = inode;
+	free(raiz);
+	return free_slot + 1;
 }
 
 // Funcao para a leitura de um arquivo, a partir de um descritor de arquivo
