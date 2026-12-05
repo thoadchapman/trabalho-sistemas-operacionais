@@ -14,7 +14,8 @@
 #include "vfs.h"
 #include "inode.h"
 #include "util.h"
-
+#include <string.h>
+#include <stdbool.h>
 // Declaracoes globais
 #define SUPERBLOCO_SETOR 1		   // setor onde o superbloco estara no disco
 #define RAIZ_INODE 1			   // numero do inode do diretorio raiz
@@ -405,6 +406,9 @@ int myFSOpen(Disk *d, const char *path)
 	{
 		int free_inumber = inodeFindFreeInode(RAIZ_INODE, d);
 		inode = inodeCreate(free_inumber, d);
+		inodeSetFileType(inode, FILETYPE_REGULAR);
+		inodeSetRefCount(inode, 1);
+		inodeAddBlock(inode, alocarBloco());
 		dir_entry new_entry = {
 			.inode_number = free_inumber,
 		};
