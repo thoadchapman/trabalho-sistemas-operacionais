@@ -252,18 +252,17 @@ int myFSFormat(Disk *d, unsigned int blockSize)
 	bitMapInicio = inodeAreaBeginSector() + setoresInodes;
 
 	// cada setor de bitmap tem 512 bytes*8bits=4096 blocos
+	// guarda o blocksize na global
+	tamBloco = blockSize / DISK_SECTORDATASIZE;
 	unsigned int setoresRestantes = totalSetores - bitMapInicio;
-	unsigned int blocosEstimados = setoresRestantes / blockSize;
+	unsigned int blocosEstimados = setoresRestantes / tamBloco;
 	bitMapNumSetores = blocosEstimados / (DISK_SECTORDATASIZE * 8);
 	if (blocosEstimados % (DISK_SECTORDATASIZE * 8) != 0)
 		bitMapNumSetores++;
 
 	// dados: começam depois do bitmap
 	dadosInicio = bitMapInicio + bitMapNumSetores;
-	numBlocos = (totalSetores - dadosInicio) / blockSize;
-
-	// guarda o blocksize na global
-	tamBloco = blockSize;
+	numBlocos = (totalSetores - dadosInicio) / tamBloco;
 
 	// limpa todos os inodes da area
 	for (unsigned int i = 1; i <= numInodes; i++)
@@ -597,6 +596,7 @@ int myFSClose(int fd)
 // em caso de sucesso. Retorna -1, caso contrario.
 int myFSOpenDir(Disk *d, const char *path)
 {
+
 	return -1;
 }
 
