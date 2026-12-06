@@ -10,8 +10,13 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+// vfs.h possui um comentario terminado em barra invertida (-Wcomment) e
+// nao pode ser alterado; o aviso e' silenciado apenas neste include.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcomment"
 #include "myfs.h"
 #include "vfs.h"
+#pragma GCC diagnostic pop
 #include "inode.h"
 #include "util.h"
 #include <string.h>
@@ -434,7 +439,7 @@ int myFSOpen(Disk *d, const char *path)
 
 	DirEntry entrada = {
 		.inode_number = 0,
-		.file_name = '\0',
+		.file_name = {'\0'},
 	};
 	Inode *inode;
 	unsigned int pos = 0;
@@ -655,6 +660,9 @@ int myFSReadDir(int fd, char *filename, unsigned int *inumber)
 // Retorna 0 caso bem sucedido, ou -1 caso contrario.
 int myFSLink(int fd, const char *filename, unsigned int inumber)
 {
+	(void)fd;
+	(void)filename;
+	(void)inumber;
 	return -1;
 }
 
@@ -666,27 +674,26 @@ int myFSUnlink(int fd, const char *filename)
 {
 	if (fd < 1 || fd > MAX_FDS)
 		return -1;
-	if (!tabelaFd[fd-1].usado)
+	if (!tabelaFd[fd - 1].usado)
 		return -1;
-	if(filename == NULL)
+	if (filename == NULL)
 		return -1;
 
-	Inode *dir = tabelaFd[fd-1].inode;
+	Inode *dir = tabelaFd[fd - 1].inode;
 
 	DirEntry entrada;
 	unsigned int pos;
 	int achou = buscarEntrada(dir, filename, &entrada, &pos);
 	if (achou != 1)
 		return -1;
-	
+
 	memset(&entrada, 0, sizeof(entrada));
 
 	int escritos = escreverNoInode(dir, pos, (const char *)&entrada, sizeof(entrada));
-	if(escritos != (int)sizeof(entrada))
+	if (escritos != (int)sizeof(entrada))
 		return -1;
-	
-	return 0;
 
+	return 0;
 }
 
 // Funcao para fechar um diretorio, identificado por um descritor de
