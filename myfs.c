@@ -628,7 +628,23 @@ int myFSOpenDir(Disk *d, const char *path)
 // mal sucedido
 int myFSReadDir(int fd, char *filename, unsigned int *inumber)
 {
-	return -1;
+	int idx_fd = fd - 1;
+	if (idx_fd < 0 || idx_fd > MAX_FDS)
+		return -1;
+	if (!tabelaFd[idx_fd].usado)
+		return -1;
+	if (inodeGetFileType(tabelaFd[idx_fd].inode) != FILETYPE_DIR)
+		return -1;
+	DirEntry diretorio;
+	int lidos = lerDoInode(tabelaFd[idx_fd].inode, tabelaFd[idx_fd].cursor, (char *)&diretorio, sizeof(diretorio));
+	if (lidos < 0)
+		return -1;
+	if (lidos < (int)sizeof(diretorio))
+		return 0; // fim do diretorio
+	tabelaFd[idx_fd].cursor += sizeof(diretorio);
+	*inumber = diretorio.inode_number;
+	strcpy(filename, diretorio.file_name);
+	return 1;
 }
 
 // Funcao para adicionar uma entrada a um diretorio, identificado por um
