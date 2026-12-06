@@ -646,7 +646,29 @@ int myFSLink(int fd, const char *filename, unsigned int inumber)
 // sucedido, ou -1 caso contrario.
 int myFSUnlink(int fd, const char *filename)
 {
-	return -1;
+	if (fd < 1 || fd > MAX_FDS)
+		return -1;
+	if (!tabelaFd[fd-1].usado)
+		return -1;
+	if(filename == NULL)
+		return -1;
+
+	Inode *dir = tabelaFd[fd-1].inode;
+
+	DirEntry entrada;
+	unsigned int pos;
+	int achou = buscarEntrada(dir, filename, &entrada, &pos);
+	if (achou != 1)
+		return -1;
+	
+	memset(&entrada, 0, sizeof(entrada));
+
+	int escritos = escreverNoInode(dir, pos, (const char *)&entrada, sizeof(entrada));
+	if(escritos != (int)sizeof(entrada))
+		return -1;
+	
+	return 0;
+
 }
 
 // Funcao para fechar um diretorio, identificado por um descritor de
