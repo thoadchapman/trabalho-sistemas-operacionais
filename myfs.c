@@ -628,8 +628,10 @@ int myFSOpenDir(Disk *d, const char *path)
 // mal sucedido
 int myFSReadDir(int fd, char *filename, unsigned int *inumber)
 {
+	if (filename == NULL || inumber == NULL)
+		return -1;
 	int idx_fd = fd - 1;
-	if (idx_fd < 0 || idx_fd > MAX_FDS)
+	if (idx_fd < 0 || idx_fd >= MAX_FDS)
 		return -1;
 	if (!tabelaFd[idx_fd].usado)
 		return -1;
