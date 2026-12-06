@@ -567,6 +567,7 @@ int myFSWrite(int fd, const char *buf, unsigned int nbytes)
 	tabelaFd[fd - 1].cursor += escritos;
 	return escritos;
 }
+
 // Funcao para fechar um arquivo, a partir de um descritor de arquivo
 // existente. Retorna 0 caso bem sucedido, ou -1 caso contrario
 int myFSClose(int fd)
@@ -596,8 +597,26 @@ int myFSClose(int fd)
 // em caso de sucesso. Retorna -1, caso contrario.
 int myFSOpenDir(Disk *d, const char *path)
 {
+	if (d == NULL || d != discoMontado || path == NULL)
+		return -1;
 
-	return -1;
+	if (strcmp(path, "/") != 0 && strcmp(path, "") != 0)
+		return -1;
+
+	int slot = findSlot();
+	if (slot == -1)
+		return -1;
+
+	Inode *raiz = inodeLoad(RAIZ_INODE, d);
+	if (raiz == NULL)
+		return -1;
+
+	tabelaFd[slot].cursor = 0;
+	tabelaFd[slot].disco = d;
+	tabelaFd[slot].inode = raiz;
+	tabelaFd[slot].usado = 1;
+
+	return slot + 1;
 }
 
 // Funcao para a leitura de um diretorio, identificado por um descritor
