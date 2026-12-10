@@ -1,7 +1,7 @@
 /*
  *  myfs.c - Implementacao do sistema de arquivos MyFS
  *
- *  Autores: SUPER_PROGRAMADORES_C
+ *  Autores: Matheus Rocha, Thomas Chapman, Rafael Magno, Gabriel Haddad
  *  Projeto: Trabalho Pratico II - Sistemas Operacionais
  *  Organizacao: Universidade Federal de Juiz de Fora
  *  Departamento: Dep. Ciencia da Computacao
@@ -10,8 +10,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-// vfs.h possui um comentario terminado em barra invertida (-Wcomment) e
-// nao pode ser alterado; o aviso e' silenciado apenas neste include.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wcomment"
 #include "myfs.h"
@@ -159,9 +157,7 @@ static int escreverNoInode(Inode *in, unsigned int pos, const char *buf, unsigne
 	unsigned char setor[DISK_SECTORDATASIZE];
 	unsigned int escritos = 0;
 
-	// Quantos blocos o arquivo ja tem. Contamos nos mesmos porque o
-	// inodeGetBlockAddr do professor trava (segfault) se pedirmos um bloco
-	// alem do 8o e o i-node ainda nao tiver extensao.
+	// Quantos blocos o arquivo ja tem
 	unsigned int blocosAtuais = inodeGetFileSize(in) / bytesPorBloco;
 	if (inodeGetFileSize(in) % bytesPorBloco != 0)
 		blocosAtuais++;
@@ -596,44 +592,49 @@ int myFSClose(int fd)
 	return resultado;
 }
 
-//Funcao para abertura de um diretorio, a partir do caminho
-//especificado em path, no disco indicado por d, no modo Read/Write,
-//criando o diretorio se nao existir. Retorna um descritor de arquivo,
-//em caso de sucesso. Retorna -1, caso contrario.
-int myFSOpenDir (Disk *d, const char *path) {
+// Funcao para abertura de um diretorio, a partir do caminho
+// especificado em path, no disco indicado por d, no modo Read/Write,
+// criando o diretorio se nao existir. Retorna um descritor de arquivo,
+// em caso de sucesso. Retorna -1, caso contrario.
+int myFSOpenDir(Disk *d, const char *path)
+{
 	return -1;
 }
 
-//Funcao para a leitura de um diretorio, identificado por um descritor
-//de arquivo existente. Os dados lidos correspondem a uma entrada de
-//diretorio na posicao atual do cursor no diretorio. O nome da entrada
-//e' copiado para filename, como uma string terminada em \0 (max 255+1).
-//O numero do inode correspondente 'a entrada e' copiado para inumber.
-//Retorna 1 se uma entrada foi lida, 0 se fim de diretorio ou -1 caso
-//mal sucedido
-int myFSReadDir (int fd, char *filename, unsigned int *inumber) {
+// Funcao para a leitura de um diretorio, identificado por um descritor
+// de arquivo existente. Os dados lidos correspondem a uma entrada de
+// diretorio na posicao atual do cursor no diretorio. O nome da entrada
+// e' copiado para filename, como uma string terminada em \0 (max 255+1).
+// O numero do inode correspondente 'a entrada e' copiado para inumber.
+// Retorna 1 se uma entrada foi lida, 0 se fim de diretorio ou -1 caso
+// mal sucedido
+int myFSReadDir(int fd, char *filename, unsigned int *inumber)
+{
 	return -1;
 }
 
-//Funcao para adicionar uma entrada a um diretorio, identificado por um
-//descritor de arquivo existente. A nova entrada tera' o nome indicado
-//por filename e apontara' para o numero de i-node indicado por inumber.
-//Retorna 0 caso bem sucedido, ou -1 caso contrario.
-int myFSLink (int fd, const char *filename, unsigned int inumber) {
+// Funcao para adicionar uma entrada a um diretorio, identificado por um
+// descritor de arquivo existente. A nova entrada tera' o nome indicado
+// por filename e apontara' para o numero de i-node indicado por inumber.
+// Retorna 0 caso bem sucedido, ou -1 caso contrario.
+int myFSLink(int fd, const char *filename, unsigned int inumber)
+{
 	return -1;
 }
 
-//Funcao para remover uma entrada existente em um diretorio,
-//identificado por um descritor de arquivo existente. A entrada e'
-//identificada pelo nome indicado em filename. Retorna 0 caso bem
-//sucedido, ou -1 caso contrario.
-int myFSUnlink (int fd, const char *filename) {
+// Funcao para remover uma entrada existente em um diretorio,
+// identificado por um descritor de arquivo existente. A entrada e'
+// identificada pelo nome indicado em filename. Retorna 0 caso bem
+// sucedido, ou -1 caso contrario.
+int myFSUnlink(int fd, const char *filename)
+{
 	return -1;
 }
 
-//Funcao para fechar um diretorio, identificado por um descritor de
-//arquivo existente. Retorna 0 caso bem sucedido, ou -1 caso contrario.
-int myFSCloseDir (int fd) {
+// Funcao para fechar um diretorio, identificado por um descritor de
+// arquivo existente. Retorna 0 caso bem sucedido, ou -1 caso contrario.
+int myFSCloseDir(int fd)
+{
 	return -1;
 }
 
@@ -660,7 +661,7 @@ int installMyFS(void)
 	info->writeFn = myFSWrite;	 // Funcao para a escrita
 	info->closeFn = myFSClose;	 // Funcao para fechar
 
-	// Funcoes para diretorios (nao exigidas: retornam -1)
+	// Funcoes para diretorios
 	info->opendirFn = myFSOpenDir;	 // Funcao para abertura
 	info->readdirFn = myFSReadDir;	 // Funcao para a leitura
 	info->linkFn = myFSLink;		 // Funcao para adicionar uma entrada
